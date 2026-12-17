@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Inventario</title>
+<style>
+:root{--bg:#f5f6f8;--card:#fff;--tx:#1b1f24;--mu:#6b7480;--bd:#dfe3e8;--ac:#1f6feb;--dg:#d1242f}
+@media(prefers-color-scheme:dark){:root{--bg:#14171b;--card:#1d2127;--tx:#e8eaed;--mu:#9aa3ae;--bd:#2d333b;--ac:#4c8dff;--dg:#ff6b73}}
+*{box-sizing:border-box}body{margin:0;font:15px system-ui,sans-serif;background:var(--bg);color:var(--tx)}
+main{max-width:960px;margin:0 auto;padding:20px 14px}
+h1{margin:0 0 14px;font-size:22px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:14px;margin-bottom:14px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:end}
+label{display:flex;flex-direction:column;font-size:12px;color:var(--mu);gap:4px;flex:1;min-width:120px}
+input{padding:9px;border:1px solid var(--bd);border-radius:7px;background:var(--bg);color:var(--tx);font:inherit}
+button,.btn{padding:9px 14px;border:1px solid var(--bd);border-radius:7px;background:var(--card);color:var(--tx);font:inherit;cursor:pointer}
+button.p{background:var(--ac);border-color:var(--ac);color:#fff}button.d{color:var(--dg)}
+.tw{overflow-x:auto}table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:8px;border-bottom:1px solid var(--bd);white-space:nowrap}th{color:var(--mu);font-size:12px}
+td button{padding:4px 8px;font-size:13px}.mu{color:var(--mu);font-size:13px}
+#msg{min-height:20px;margin-top:8px;font-size:13px}
+</style></head><body><main>
+<h1>📦 Inventario</h1>
+<div class="card"><div class="row">
+<label>Código de producto<input id="code"></label>
+<label>HU<input id="hu"></label>
+<label>Inner<input id="inner" type="number" min="0"></label>
+<label>Casepack<input id="cp" type="number" min="0"></label>
+<button class="p" id="save">Agregar</button><button id="cancel" hidden>Cancelar</button>
+</div></div>
+<div class="card"><div class="row">
+<label style="flex:2">Buscar<input id="q" placeholder="Código o HU…"></label>
+<label class="btn" style="flex:0;min-width:0;color:var(--tx);font-size:15px">Importar Excel/CSV<input id="file" type="file" accept=".xlsx,.csv" hidden></label>
+<button id="xl">Exportar Excel</button><button id="csv">Exportar CSV</button><button class="d" id="clr">Borrar todo</button>
+</div><div id="msg" class="mu"></div></div>
+<div class="card"><div class="mu" id="cnt"></div><div class="tw"><table>
+<thead><tr><th>Código</th><th>HU</th><th>Inner</th><th>Casepack</th><th></th></tr></thead><tbody id="tb"></tbody></table></div></div>
+<p class="mu">Funciona sin internet. Los datos se guardan en este navegador. Al importar, la primera fila debe tener los encabezados: Código, HU, Inner, Casepack (si coincide Código + HU, se actualiza).</p>
+<script>
+const $=s=>document.querySelector(s),K='inventario_v1',F=['code','hu','inner','cp'];
+let data=[],edit=-1;
+try{data=JSON.parse(localStorage.getItem(K))||[]}catch(e){}
+const persist=()=>{try{localStorage.setItem(K,JSON.stringify(data))}catch(e){}};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const msg=t=>$('#msg').textContent=t;
+function render(){const q=$('#q').value.trim().toLowerCase();
+ const rows=data.map((r,i)=>[r,i]).filter(([r])=>!q||(r.code+' '+r.hu).toLowerCase().includes(q));
+ $('#tb').innerHTML=rows.map(([r,i])=>`<tr><td>${esc(r.code)}</td><td>${esc(r.hu)}</td><td>${esc(r.inner)}</td><td>${esc(r.cp)}</td><td><button onclick="ed(${i})">Editar</button> <button class="d" onclick="del(${i})">✕</button></td></tr>`).join('')||'<tr><td colspan="5" class="mu">Sin registros</td></tr>';
+ $('#cnt').textContent=rows.length+' de '+data.length+' registros'}
+function reset(){edit=-1;F.forEach(f=>$('#'+f).value='');$('#save').textContent='Agregar';$('#cancel').hidden=true}
+$('#save').onclick=()=>{const r={};F.forEach(f=>r[f]=$('#'+f).value.trim());
+ if(!r.code){msg('El código es obligatorio.');$('#code').focus();return}
+ if(edit>=0)data[edit]=r;else data.push(r);persist();reset();render();msg('Guardado.')};
+$('#cancel').onclick=reset;
+window.ed=i=>{edit=i;F.forEach(f=>$('#'+f).value=data[i][f]);$('#save').textContent='Guardar cambios';$('#cancel').hidden=false;scrollTo(0,0)};
+window.del=i=>{if(confirm('¿Eliminar este registro?')){data.splice(i,1);persist();render()}};
+$('#clr').onclick=()=>{if(data.length&&confirm('¿Borrar TODO el inventario?')){data=[];persist();render();msg('Inventario vacío.')}};
+$('#q').oninput=render;
+
+// ---------- Importar ----------
+const norm=s=>String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+const alias={code:['codigo','codigodeproducto','code','sku','producto','material'],hu:['hu','hus','handlingunit'],inner:['inner','innerpack'],cp:['casepack','case','cp','caja']};
+function rowsToData(rows){rows=rows.filter(r=>r.some(c=>String(c).trim()!==''));if(!rows.length)return 0;
+ const h=rows[0].map(norm),m={};F.forEach(f=>{const i=h.findIndex(x=>alias[f].includes(x));if(i>=0)m[f]=i});
+ let body=rows.slice(1);if(m.code===undefined){F.forEach((f,i)=>m[f]=i);body=rows}
+ let n=0;body.forEach(r=>{const o={};F.forEach(f=>o[f]=m[f]===undefined?'':String(r[m[f]]??'').trim());if(!o.code)return;
+  const j=data.findIndex(d=>d.code===o.code&&d.hu===o.hu);if(j>=0)data[j]=o;else data.push(o);n++});return n}
+function parseCSV(t){t=t.replace(/^\uFEFF/,'');const d=(t.split('\n')[0].match(/;/g)||[]).length>(t.split('\n')[0].match(/,/g)||[]).length?';':',';
+ const rows=[];let r=[],c='',q=false;for(let i=0;i<t.length;i++){const ch=t[i];
+  if(q){if(ch=='"'){if(t[i+1]=='"'){c+='"';i++}else q=false}else c+=ch}
+  else if(ch=='"')q=true;else if(ch==d){r.push(c);c=''}else if(ch=='\n'||ch=='\r'){if(ch=='\r'&&t[i+1]=='\n')i++;r.push(c);rows.push(r);r=[];c=''}else c+=ch}
+ if(c||r.length){r.push(c);rows.push(r)}return rows}
+async function unzip(buf){const v=new DataView(buf),u=new Uint8Array(buf);let e=u.length-22;while(e>=0&&v.getUint32(e,true)!==0x06054b50)e--;
+ if(e<0)throw 0;const n=v.getUint16(e+10,true);let p=v.getUint32(e+16,true);const out={};
+ for(let i=0;i<n;i++){const m=v.getUint16(p+10,true),cs=v.getUint32(p+20,true),nl=v.getUint16(p+28,true),xl=v.getUint16(p+30,true),cl=v.getUint16(p+32,true),lo=v.getUint32(p+42,true);
+  const name=new TextDecoder().decode(u.subarray(p+46,p+46+nl));p+=46+nl+xl+cl;
+  const s=lo+30+v.getUint16(lo+26,true)+v.getUint16(lo+28,true),d=u.subarray(s,s+cs);out[name]={m,d}}return out}
+async function text(z,name){const f=z[name];if(!f)return null;
+ const b=f.m==0?f.d:await new Response(new Blob([f.d]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
+ return new TextDecoder().decode(b)}
+async function parseXLSX(buf){const z=await unzip(buf),P=new DOMParser(),x=s=>P.parseFromString(s,'application/xml');
+ const ss=[],sx=await text(z,'xl/sharedStrings.xml');
+ if(sx)x(sx).querySelectorAll('si').forEach(si=>ss.push([...si.querySelectorAll('t')].map(t=>t.textContent).join('')));
+ const sn=Object.keys(z).filter(k=>/^xl\/worksheets\/[^/]+\.xml$/.test(k)).sort()[0];
+ const doc=x(await text(z,sn)),rows=[];
+ doc.querySelectorAll('sheetData row').forEach(row=>{const r=[];row.querySelectorAll('c').forEach(c=>{
+  const col=c.getAttribute('r').replace(/\d/g,'').split('').reduce((a,ch)=>a*26+ch.charCodeAt(0)-64,0)-1,t=c.getAttribute('t');
+  let val;if(t=='s')val=ss[+c.querySelector('v')?.textContent];else if(t=='inlineStr')val=[...c.querySelectorAll('t')].map(a=>a.textContent).join('');else val=c.querySelector('v')?.textContent;
+  r[col]=val??''});for(let i=0;i<r.length;i++)if(r[i]===undefined)r[i]='';rows.push(r)});return rows}
+$('#file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+ try{const rows=/\.csv$/i.test(f.name)?parseCSV(await f.text()):await parseXLSX(await f.arrayBuffer());
+  const n=rowsToData(rows);persist();render();msg(n+' registros importados de '+f.name)}
+ catch(err){msg('No se pudo leer el archivo. Usa .xlsx (no .xls) o .csv.')}};
+
+// ---------- Exportar ----------
+async function dl(blob,name){const C=window.Capacitor;
+ if(C&&C.isNativePlatform&&C.isNativePlatform()){try{
+  const b64=await new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(fr.result.split(',')[1]);fr.readAsDataURL(blob)});
+  const w=await C.Plugins.Filesystem.writeFile({path:name,data:b64,directory:'CACHE'});
+  await C.Plugins.Share.share({title:name,url:w.uri,dialogTitle:'Guardar o compartir'})}
+  catch(e){msg('No se pudo exportar: '+(e&&e.message||e))}return}
+ const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1500)}
+const H=['Código','HU','Inner','Casepack'],stamp=()=>new Date().toISOString().slice(0,10);
+$('#csv').onclick=()=>{const q=v=>'"'+String(v).replace(/"/g,'""')+'"';
+ dl(new Blob(['\uFEFF'+[H,...data.map(r=>F.map(f=>r[f]))].map(r=>r.map(q).join(',')).join('\r\n')],{type:'text/csv'}),'inventario_'+stamp()+'.csv')};
+const crcT=(()=>{const t=[];for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+const crc=u=>{let c=-1;for(const b of u)c=crcT[(c^b)&255]^(c>>>8);return(c^-1)>>>0};
+function zip(files){const te=new TextEncoder(),parts=[],cen=[];let off=0;
+ for(const[n,s]of Object.entries(files)){const nb=te.encode(n),d=te.encode(s),c=crc(d);
+  const lh=new DataView(new ArrayBuffer(30));lh.setUint32(0,0x04034b50,true);lh.setUint16(4,20,true);lh.setUint32(14,c,true);lh.setUint32(18,d.length,true);lh.setUint32(22,d.length,true);lh.setUint16(26,nb.length,true);
+  parts.push(lh,nb,d);
+  const ch=new DataView(new ArrayBuffer(46));ch.setUint32(0,0x02014b50,true);ch.setUint16(4,20,true);ch.setUint16(6,20,true);ch.setUint32(16,c,true);ch.setUint32(20,d.length,true);ch.setUint32(24,d.length,true);ch.setUint16(28,nb.length,true);ch.setUint32(42,off,true);
+  cen.push(ch,nb);off+=30+nb.length+d.length}
+ const cs=cen.reduce((a,p)=>a+(p.byteLength),0),end=new DataView(new ArrayBuffer(22));
+ end.setUint32(0,0x06054b50,true);end.setUint16(8,Object.keys(files).length,true);end.setUint16(10,Object.keys(files).length,true);end.setUint32(12,cs,true);end.setUint32(16,off,true);
+ return new Blob([...parts,...cen,end],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})}
+$('#xl').onclick=()=>{const L='ABCD',x=s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+ const cell=(v,c,r)=>{v=String(v);return(c>=2&&v!==''&&!isNaN(v))?`<c r="${L[c]}${r}"><v>${v}</v></c>`:`<c r="${L[c]}${r}" t="inlineStr"><is><t>${x(v)}</t></is></c>`};
+ const all=[H,...data.map(r=>F.map(f=>r[f]))];
+ const sheet='<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cols><col min="1" max="4" width="22" customWidth="1"/></cols><sheetData>'+all.map((r,i)=>`<row r="${i+1}">`+r.map((v,c)=>i?cell(v,c,i+1):`<c r="${L[c]}1" t="inlineStr"><is><t>${v}</t></is></c>`).join('')+'</row>').join('')+'</sheetData></worksheet>';
+ const R='http://schemas.openxmlformats.org/officeDocument/2006/relationships',hd='<?xml version="1.0" encoding="UTF-8"?>';
+ dl(zip({'[Content_Types].xml':hd+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>',
+ '_rels/.rels':hd+`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${R}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+ 'xl/workbook.xml':hd+`<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${R}"><sheets><sheet name="Inventario" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+ 'xl/_rels/workbook.xml.rels':hd+`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+ 'xl/worksheets/sheet1.xml':hd+sheet}),'inventario_'+stamp()+'.xlsx')};
+render();
+</script></main></body></html>
